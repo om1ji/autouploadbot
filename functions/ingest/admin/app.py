@@ -356,6 +356,9 @@ def finish_add(with_backfill: bool) -> str:
     note = "Канал добавлен" if is_new else "Зеркало добавлено"
     if with_backfill:
         channel = ops.get_channel(flow["youtube_id"])
-        note += f", в очереди {ops.backfill(flow['youtube_id'], channel['chats'])}"
+        try:
+            note += f", в очереди {ops.backfill(flow['youtube_id'], channel['chats'])}"
+        except ops.FeedUnavailable:
+            note += ", но YouTube не отдал фид — догрузить ролики не вышло"
     tg.edit(ADMIN_CHAT, flow["message_id"], *card_screen(flow["youtube_id"]))
     return note

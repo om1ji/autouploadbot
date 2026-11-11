@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 import boto3
 from xml_parser import NS, parse_artist_title
 
+from admin import youtube
+
 dynamodb = boto3.resource("dynamodb")
 CHANNELS = dynamodb.Table(os.environ["CHANNELS_TABLE"])
 DEDUP = dynamodb.Table(os.environ["DEDUP_TABLE"])
@@ -195,10 +197,16 @@ def uploads_since(seconds: int) -> Counter:
 # ---------- заливка последних роликов ----------
 
 
+class FeedUnavailable(RuntimeError):
+    pass
+
+
 def latest_videos(youtube_id: str, count: int) -> list[dict]:
     """Последние `count` роликов с разбираемым заголовком, от старых к новым."""
-    with urllib.request.urlopen(FEED.format(youtube_id), timeout=15) as response:
-        root = ET.fromstring(response.read())
+    feed = youtube.fetch_feed(youtube_id)
+    if feed is None:
+        raise FeedUnavailable("YouTube не отдал фид канала, догрузить ролики не получилось")
+    root = ET.fromstring(feed)
     videos = []
     for entry in root.findall("atom:entry", NS):
         try:

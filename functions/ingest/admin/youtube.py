@@ -10,7 +10,7 @@ from html import unescape
 CHANNEL_ID = re.compile(r"\b(UC[\w-]{22})\b")
 HANDLE = re.compile(r"(?:youtube\.com/)?(@[\w.-]{3,})")
 FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
-FEED_ATTEMPTS = 3
+FEED_ATTEMPTS = 5
 OG_TITLE = re.compile(r'<meta property="og:title" content="([^"]*)"')
 ATOM = {"a": "http://www.w3.org/2005/Atom"}
 # на странице канала встречаются ID чужих каналов (рекомендации, коллаборации),
@@ -27,22 +27,32 @@ class NotFound(ValueError):
     pass
 
 
+def fetch_feed(channel_id: str) -> bytes | None:
+    """Фид канала или None, если YouTube так и не отдал его.
+
+    Фид YouTube иногда отвечает 404 и 500 даже живым каналам, поэтому
+    спрашиваем несколько раз.
+    """
+    for attempt in range(FEED_ATTEMPTS):
+        if attempt:
+            time.sleep(1)
+        try:
+            with urllib.request.urlopen(FEED.format(channel_id), timeout=10) as response:
+                return response.read()
+        except urllib.error.HTTPError:
+            continue
+    return None
+
 def channel_name(channel_id: str) -> str:
     """Имя канала; заодно проверка, что канал существует.
 
-    Фид YouTube иногда отвечает 404 даже живым каналам, поэтому спрашиваем
-    его несколько раз, а если не ответил — берём имя со страницы канала.
+    Если фид не ответил, имя берём со страницы канала.
     """
-    for attempt in range(FEED_ATTEMPTS):
-        try:
-            with urllib.request.urlopen(FEED.format(channel_id), timeout=15) as response:
-                author = ET.fromstring(response.read()).find("a:author/a:name", ATOM)
-        except urllib.error.HTTPError:
-            if attempt + 1 < FEED_ATTEMPTS:
-                time.sleep(1)
-            continue
-        return (author.text or channel_id).strip() if author is not None else channel_id
-    return name_from_page(channel_id)
+    feed = fetch_feed(channel_id)
+    if feed is None:
+        return name_from_page(channel_id)
+    author = ET.fromstring(feed).find("a:author/a:name", ATOM)
+    return (author.text or channel_id).strip() if author is not None else channel_id
 
 def name_from_page(channel_id: str) -> str:
     html = fetch_page(f"https://www.youtube.com/channel/{channel_id}", channel_id)
