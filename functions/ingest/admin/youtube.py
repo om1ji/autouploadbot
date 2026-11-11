@@ -1,13 +1,17 @@
 """Канал YouTube по тому, что прислал человек: ID, ссылка или @handle."""
 
 import re
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+from html import unescape
 
 CHANNEL_ID = re.compile(r"\b(UC[\w-]{22})\b")
 HANDLE = re.compile(r"(?:youtube\.com/)?(@[\w.-]{3,})")
 FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
+FEED_ATTEMPTS = 3
+OG_TITLE = re.compile(r'<meta property="og:title" content="([^"]*)"')
 ATOM = {"a": "http://www.w3.org/2005/Atom"}
 # на странице канала встречаются ID чужих каналов (рекомендации, коллаборации),
 # поэтому доверяем только каноничной ссылке и мета-тегу самого канала
@@ -24,29 +28,45 @@ class NotFound(ValueError):
 
 
 def channel_name(channel_id: str) -> str:
-    """Имя автора из фида; заодно проверка, что канал существует."""
-    try:
-        with urllib.request.urlopen(FEED.format(channel_id), timeout=15) as response:
-            author = ET.fromstring(response.read()).find("a:author/a:name", ATOM)
-    except urllib.error.HTTPError as error:
-        raise NotFound(
-            f"у канала {channel_id} нет фида (HTTP {error.code}) — проверьте ID"
-        ) from None
-    return (author.text or channel_id).strip() if author is not None else channel_id
+    """Имя канала; заодно проверка, что канал существует.
 
+    Фид YouTube иногда отвечает 404 даже живым каналам, поэтому спрашиваем
+    его несколько раз, а если не ответил — берём имя со страницы канала.
+    """
+    for attempt in range(FEED_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(FEED.format(channel_id), timeout=15) as response:
+                author = ET.fromstring(response.read()).find("a:author/a:name", ATOM)
+        except urllib.error.HTTPError:
+            if attempt + 1 < FEED_ATTEMPTS:
+                time.sleep(1)
+            continue
+        return (author.text or channel_id).strip() if author is not None else channel_id
+    return name_from_page(channel_id)
 
-def id_from_handle(handle: str) -> str:
+def name_from_page(channel_id: str) -> str:
+    html = fetch_page(f"https://www.youtube.com/channel/{channel_id}", channel_id)
+    # у несуществующего канала YouTube отдаёт 200, но без canonical и og:title
+    canonical = OWN_ID[0].search(html)
+    title = OG_TITLE.search(html)
+    if not canonical or canonical.group(1) != channel_id or not title:
+        raise NotFound(f"канала {channel_id} нет на YouTube — проверьте ID")
+    return unescape(title.group(1)).strip() or channel_id
+
+def fetch_page(url: str, what: str) -> str:
     request = urllib.request.Request(
-        f"https://www.youtube.com/{handle}",
-        headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"},
+        url, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"}
     )
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
-            html = response.read().decode(errors="replace")
+            return response.read().decode(errors="replace")
     except urllib.error.HTTPError as error:
         raise NotFound(
-            f"YouTube не отдал страницу {handle} (HTTP {error.code})"
+            f"YouTube не отдал страницу {what} (HTTP {error.code})"
         ) from None
+
+def id_from_handle(handle: str) -> str:
+    html = fetch_page(f"https://www.youtube.com/{handle}", handle)
     for pattern in OWN_ID:
         if found := pattern.search(html):
             return found.group(1)
