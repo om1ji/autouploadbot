@@ -48,11 +48,14 @@ Resources:
     Type: AWS::SQS::Queue
     Properties:
       # должен быть не меньше таймаута воркера, иначе SQS отдаст сообщение
-      # второму обработчику, пока первый ещё качает
+      # второму обработчику, пока первый ещё качает. Он же — пауза между
+      # повторами упавшего ролика
       VisibilityTimeout: 960
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt VideoDLQ.Arn
-        maxReceiveCount: 3
+        # YouTube то и дело отвечает «not a bot» и через полчаса пускает
+        # снова: 10 попыток по 16 минут — около 2,5 часа, прежде чем в DLQ
+        maxReceiveCount: 10
 
   VideoDLQ:
     Type: AWS::SQS::Queue
@@ -352,7 +355,7 @@ Resources:
     Properties:
       AlarmDescription: |-
         В DLQ есть треки, которые не удалось отправить
-        Воркер трижды не справился с роликом. Причина — в логах WorkerFunction: чаще всего протухли cookies или файл больше 50 МБ. После исправления верните треки из DLQ — команда в README, раздел про cookies.
+        Воркер 10 раз за 2,5 часа не справился с роликом. Причина — в логах WorkerFunction: чаще всего протухли cookies или файл больше 50 МБ. После исправления верните треки из DLQ — команда в README, раздел про cookies.
       Namespace: AWS/SQS
       MetricName: ApproximateNumberOfMessagesVisible
       Dimensions:
@@ -371,8 +374,8 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmDescription: |-
-        Очередь не разбирается больше часа
-        Сообщение ждёт в VideoQueue дольше часа: воркер не запускается или падает до обработки. Смотрите логи WorkerFunction.
+        Очередь не разбирается больше трёх часов
+        Сообщение ждёт в VideoQueue дольше трёх часов, хотя повторы укладываются в 2,5: воркер не запускается или падает до обработки. Смотрите логи WorkerFunction.
       Namespace: AWS/SQS
       MetricName: ApproximateAgeOfOldestMessage
       Dimensions:
@@ -381,7 +384,9 @@ Resources:
       Statistic: Maximum
       Period: 300
       EvaluationPeriods: 1
-      Threshold: 3600
+      # больше окна повторов (10 × 960 с), иначе ролик, ждущий очередной
+      # попытки, выглядел бы застрявшей очередью
+      Threshold: 10800
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
       AlarmActions: [!Ref AlertTopic]
@@ -432,7 +437,7 @@ Outputs:
   QueueUrl:
     Value: !Ref VideoQueue
   DeadLetterQueueUrl:
-    Description: Сюда падают сообщения после трёх неудачных попыток
+    Description: Сюда падают сообщения после 10 неудачных попыток
     Value: !Ref VideoDLQ
   ResubscribeFunctionName:
     Value: !Ref ResubscribeFunction

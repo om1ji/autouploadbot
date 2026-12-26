@@ -40,7 +40,7 @@
 Воркер скачивает звук через `yt-dlp`, перекодирует в MP3 через `ffmpeg` и
 отправляет через Telegram Bot API со ссылкой «Original upload» в подписи.
 Неудачная попытка освобождает ключ и падает с исключением, и SQS повторяет её.
-После трёх неудачных получений сообщение не пропадает, а уходит в `VideoDLQ`.
+После 10 неудачных получений (около 2,5 часа, с паузой 16 минут) сообщение не пропадает, а уходит в `VideoDLQ`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/video-pipeline-dark.png">
@@ -410,7 +410,7 @@ aws ecr put-lifecycle-policy --repository-name <repo> --lifecycle-policy-text \
 | Алярм | Когда срабатывает | Обычно значит |
 | --- | --- | --- |
 | `DeadLetterAlarm` | сообщение попало в `VideoDLQ` | видео упало три раза — протухли cookies или файл больше 50 МБ |
-| `QueueStuckAlarm` | сообщение ждёт в `VideoQueue` больше часа | воркер не запускается или падает до обработки |
+| `QueueStuckAlarm` | сообщение ждёт в `VideoQueue` больше трёх часов | воркер не запускается или падает до обработки |
 | `CookieProbeAlarm` | ежечасная проба cookies не прошла | cookies протухли — загрузите свежие, пока треки не начали падать |
 
 Проба cookies раз в час запускает `WorkerFunction` с `{"probe": true}`. Она

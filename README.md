@@ -40,7 +40,7 @@ audio is downloaded once, however many chats receive it.
 The worker downloads the audio with `yt-dlp`, converts it to MP3 with
 `ffmpeg` and sends it through the Telegram Bot API with an "Original upload"
 link to the video in the caption. A failed attempt releases
-its claim and raises, so SQS retries it; after three failed receives the
+its claim and raises, so SQS retries it; after ten failed receives (about 2.5 hours, 16 minutes apart) the
 message moves to `VideoDLQ` instead of disappearing.
 
 <picture>
@@ -410,8 +410,8 @@ and when it recovers:
 
 | Alarm | Fires when | Usually means |
 | --- | --- | --- |
-| `DeadLetterAlarm` | a message lands in `VideoDLQ` | a video failed three times — expired cookies, a file over 50 MB |
-| `QueueStuckAlarm` | a message waits in `VideoQueue` over an hour | the worker is not running or dies before processing |
+| `DeadLetterAlarm` | a message lands in `VideoDLQ` | a video failed ten times — expired cookies, a file over 50 MB |
+| `QueueStuckAlarm` | a message waits in `VideoQueue` over three hours | the worker is not running or dies before processing |
 | `CookieProbeAlarm` | the hourly cookie probe fails | cookies expired — upload fresh ones before tracks start failing |
 
 The cookie probe runs `WorkerFunction` hourly with `{"probe": true}`: it asks
