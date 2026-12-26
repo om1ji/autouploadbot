@@ -142,13 +142,13 @@ def main() -> None:
             sys.exit(f"{args.channel} is not in ChannelsTable")
         channel_map = {args.channel: channel_map[args.channel]}
 
-    stack = stack_name()
+    name = stack_name()
     outputs = json.loads(
         aws(
             "cloudformation",
             "describe-stacks",
             "--stack-name",
-            stack,
+            name,
             "--query",
             "Stacks[0].Outputs",
             "--output",
@@ -160,7 +160,7 @@ def main() -> None:
         "cloudformation",
         "describe-stack-resources",
         "--stack-name",
-        stack,
+        name,
         "--query",
         "StackResources[?LogicalResourceId=='DedupTable'].PhysicalResourceId",
         "--output",
